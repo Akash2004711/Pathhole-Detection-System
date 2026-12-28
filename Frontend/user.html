@@ -4,14 +4,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>User Dashboard | Pothole Detection System</title>
+    <title>Citizen Dashboard | Pothole Detection System</title>
     <link rel="stylesheet" href="style.css">
 </head>
 
-<body class="dash-body">
+<body class="dash-body checking-account">
 
     <nav class="topnav">
-        <div class="brand">🚧 <span>Pothole Detection</span></div>
+        <div class="brand">🚧 <span>Citizen Dashboard</span></div>
         <div class="nav-links">
             <button class="nav-btn active" data-view="overview">Overview</button>
             <button class="nav-btn" data-view="detect">Detect</button>
@@ -107,17 +107,17 @@
                 <h2>📝 Submit a Report</h2>
                 <p id="reportDetectSummary" class="small-text">Run a detection first, or fill the details below. Detection results are attached automatically when available.</p>
                 <form id="reportForm">
-                    <label>GPS coordinates</label>
+                    <label for="lat">Pothole coordinates</label>
                     <div class="row">
-                        <input type="number" id="lat" step="any" placeholder="Latitude" required>
-                        <input type="number" id="lng" step="any" placeholder="Longitude" required>
+                        <input type="number" id="lat" step="any" min="-90" max="90" aria-label="Latitude" placeholder="Latitude" required>
+                        <input type="number" id="lng" step="any" min="-180" max="180" aria-label="Longitude" placeholder="Longitude" required>
                     </div>
                     <button type="button" id="useMyLocation" class="link-btn">📍 Use my current location</button>
 
                     <label>Address or landmark (optional)</label>
                     <input type="text" id="address" maxlength="300" placeholder="e.g. MG Road near metro station">
 
-                    <label>Adjust location on the map (drag the marker)</label>
+                    <p class="small-text">Enter coordinates, use GPS, or tap the map to place the pin. Drag it to the exact pothole before submitting.</p>
                     <div id="reportMap" class="map"></div>
 
                     <label>Description (optional)</label>
@@ -171,13 +171,13 @@
                 <h2>👤 Profile</h2>
                 <form id="profileForm">
                     <label>Display name</label>
-                    <input type="text" id="profileName">
+                    <input type="text" id="profileName" maxlength="120">
                     <label>Email</label>
                     <input type="email" id="profileEmail" disabled>
                     <button type="submit" class="detect-button">Save name</button>
                 </form>
                 <div id="profileMessage" class="error-message"></div>
-                <p class="small-text">Your role: <strong id="profileRole"></strong>. Role changes must be made by an administrator.</p>
+                <p class="small-text">Your role: <strong>Citizen</strong>. Role changes must be made by an administrator.</p>
             </div>
         </section>
 
@@ -193,12 +193,11 @@
 
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
-    <script src="js/common.js"></script>
-    <script src="js/auth.js"></script>
-    <script src="js/map.js"></script>
-    <script src="js/user-app.js"></script>
+    <script src="js/common.js?v=firebase-2"></script>
+    <script src="js/auth.js?v=firebase-3"></script>
+    <script src="js/map.js?v=locations-1"></script>
+    <script src="js/user-app.js?v=locations-1"></script>
 
 </body>
 

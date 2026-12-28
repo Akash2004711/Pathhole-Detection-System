@@ -2,8 +2,8 @@
 // Firebase web config and the Maps key are fetched from the backend
 // (/api/config), which reads them from the environment. No secrets here.
 
-const API_BASE = window.location.origin.startsWith("http") &&
-    !location.port ? location.origin : "http://127.0.0.1:8000";
+const API_BASE = /^https?:$/.test(window.location.protocol)
+    ? window.location.origin : "http://127.0.0.1:8000";
 
 const PDS = {
     config: null,

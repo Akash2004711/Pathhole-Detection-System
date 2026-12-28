@@ -79,10 +79,18 @@ for r in (health.router, detection.router, reports.router, authority.router,
 
 
 # ---- Static frontend ----
+class FrontendFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        # Revalidate the page and its scripts together when the API changes.
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
 # The frontend lives at ../Frontend. Mounted last so /api/* wins.
 _frontend_dir = Path(__file__).resolve().parents[2] / "Frontend"
 if _frontend_dir.exists():
-    app.mount("/", StaticFiles(directory=str(_frontend_dir), html=True), name="frontend")
+    app.mount("/", FrontendFiles(directory=str(_frontend_dir), html=True), name="frontend")
 else:  # pragma: no cover
     @app.get("/")
     def _root():

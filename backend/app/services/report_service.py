@@ -7,6 +7,7 @@ user can never retrieve another user's private reports.
 from __future__ import annotations
 
 import datetime as dt
+import logging
 from typing import Any, Optional
 
 from fastapi import HTTPException, status
@@ -19,6 +20,7 @@ REPORTS = "reports"
 HISTORY = "reportHistory"
 TEAMS = "maintenanceTeams"
 NOTIFS = "notificationLogs"
+logger = logging.getLogger(__name__)
 
 
 def _now_iso() -> str:
@@ -147,25 +149,33 @@ def create_report(payload: ReportCreate, user_uid: str, user_email: Optional[str
     }
     ref.set(doc)
     _add_history(ref.id, "submitted", user_uid, new="submitted")
-    email_service.notify_status_change(
+    _notify(
         "submitted", ref.id, user_email,
-        payload.address or "coords stored",
-        on_result=lambda ok: _log_notification(ref.id, "submitted", user_email, ok),
+        payload.address or f"{payload.location.latitude}, {payload.location.longitude}",
+        report_details=(f"Potholes detected: {payload.pothole_count}\n"
+                        f"Description: {payload.description or 'Not provided'}\n"
+                        f"Reporter: {user_email or 'Not provided'}"),
     )
     return ref.id
 
 
-def _log_notification(report_id: str, event: str, to: Optional[str], delivered: bool) -> None:
-    try:
-        _db().collection(NOTIFS).add({
-            "report_id": report_id,
-            "event": event,
-            "recipient": to,
-            "delivered": delivered,
-            "created_at": _now_iso(),
-        })
-    except Exception:
-        pass
+def _notify(event, report_id, reporter, location, report_details=None):
+    def log_result(recipient, audience, result):
+        try:
+            _db().collection(NOTIFS).add({
+                "report_id": report_id,
+                "event": event,
+                "recipient": recipient,
+                "audience": audience,
+                "status": result,
+                "delivered": result == "smtp_accepted",
+                "created_at": _now_iso(),
+            })
+        except Exception:
+            logger.warning("Could not log %s notification for report %s", event, report_id)
+
+    email_service.notify_status_change(event, report_id, reporter, location,
+                                       on_result=log_result, report_details=report_details)
 
 
 # ---- Reads ----
@@ -271,7 +281,7 @@ def verify_report(report_id: str, decision: str, note: Optional[str], actor: str
         "review_note": note,
     })
     _add_history(report_id, decision, actor, prev=data["status"], new=decision, reason=note)
-    email_service.notify_status_change(
+    _notify(
         decision, report_id, data.get("reporter_email"), data.get("address"))
     return get_report_for_user(report_id, actor, is_authority=True)
 
@@ -281,7 +291,7 @@ def reject_report(report_id: str, reason: str, actor: str) -> dict:
     _validate_transition(data["status"], "rejected")
     _update(report_id, {"status": "rejected", "rejection_reason": reason})
     _add_history(report_id, "rejected", actor, prev=data["status"], new="rejected", reason=reason)
-    email_service.notify_status_change(
+    _notify(
         "rejected", report_id, data.get("reporter_email"), data.get("address"))
     return get_report_for_user(report_id, actor, is_authority=True)
 
@@ -311,7 +321,7 @@ def assign_team(report_id: str, team_id: str, target_date: Optional[str],
         "assigned_at": _now_iso(),
     })
     _add_history(report_id, "assigned", actor, prev=data["status"], new="assigned", reason=notes)
-    email_service.notify_status_change(
+    _notify(
         "assigned", report_id, data.get("reporter_email"), data.get("address"))
     return get_report_for_user(report_id, actor, is_authority=True)
 
@@ -335,7 +345,7 @@ def update_status(report_id: str, target: str, note: Optional[str],
         _update(report_id, {"status": target})
 
     _add_history(report_id, f"status_{target}", actor, prev=data["status"], new=target, reason=note)
-    email_service.notify_status_change(
+    _notify(
         target, report_id, data.get("reporter_email"), data.get("address"))
     return get_report_for_user(report_id, actor, is_authority=True)
 

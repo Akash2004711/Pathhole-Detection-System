@@ -158,6 +158,10 @@ class MessageResponse(BaseModel):
     message: str
 
 
+class ProfileNameUpdate(BaseModel):
+    display_name: str = Field(max_length=120)
+
+
 class RegisterProfileRequest(BaseModel):
     """Create the signed-in user's own Firestore profile at registration.
 

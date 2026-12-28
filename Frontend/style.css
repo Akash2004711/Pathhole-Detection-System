@@ -674,6 +674,8 @@ footer {
 }
 
 body.dash-body { background: #f4f7fb; }
+.checking-account > nav, .checking-account > main,
+.dash-body:not(.checking-account) > #accountStatus { display: none; }
 
 /* ---- Top navigation ---- */
 .topnav {
@@ -787,6 +789,11 @@ body.dash-body { background: #f4f7fb; }
 
 /* ---- Forms ---- */
 .auth-form, #reportForm, #profileForm, .row-form { display: flex; flex-direction: column; gap: 8px; text-align: left; }
+.auth-form[hidden], .auth-card .tabs[hidden] { display: none; }
+.password-field { position: relative; }
+.auth-form .password-field input { padding-right: 66px; }
+.password-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
+.auth-card [role="status"] { line-height: 1.45; }
 .auth-form label, #reportForm label, #profileForm label { font-weight: 600; font-size: 14px; margin-top: 8px; }
 .auth-form input, #reportForm input, #reportForm textarea, #reportForm select,
 #profileForm input, .row-form input {
@@ -812,6 +819,10 @@ body.dash-body { background: #f4f7fb; }
 /* ---- Maps ---- */
 .map { width: 100%; height: 320px; border-radius: 12px; border: 1px solid var(--line); margin: 6px 0; z-index: 1; }
 .map.tall { height: 460px; }
+.report-location { line-height: 1.55; overflow-wrap: anywhere; }
+td.report-location { min-width: 190px; }
+.report-location a { color: var(--primary); }
+#detailMap { height: 240px; margin: 10px 0; }
 
 /* ---- Table ---- */
 .table-wrap { overflow-x: auto; }

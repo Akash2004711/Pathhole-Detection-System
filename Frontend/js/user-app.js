@@ -6,8 +6,8 @@ let selectedFile = null;
 let selectedVideo = null;
 let cameraStream = null;
 let lastDetection = null;              // most recent DetectionResult
-let reportLocation = { lat: null, lng: null };
 let reportMapHandle = null;
+let locationRevision = 0;
 let myReportsCache = [];
 let userActiveView = "overview";
 
@@ -154,14 +154,11 @@ function stopCamera() {
 // ---------- Live (real-time) camera detection ----------
 const LIVE_INTERVAL_MS = 1000;          // sample the camera about once per second
 const LIVE_MAX_WIDTH = 640;             // downscale frames (the model input is 640 anyway)
-const GPS_CACHE_MS = 60000;             // reuse a recent GPS fix to keep captures fast
 const AUTO_REPORT_COOLDOWN_MS = 8000;   // min gap between two auto-reports (dedupe floor)
 let liveRunning = false;
 let liveBusy = false;
 let liveTimer = null;
 let reportInFlight = false;             // at most one auto-report pipeline at a time
-let cachedPos = null;                   // last GPS fix
-let cachedPosAt = 0;
 let lastReportAt = 0;                   // when the last auto-report was filed
 let lastReportedCount = 0;              // potholes already reported in this sighting
 const liveFrameCanvas = document.createElement("canvas");
@@ -275,13 +272,10 @@ async function maybeAutoReport(blob, seenCount) {
     if (reportInFlight) return;                    // serialize: one report at a time
     reportInFlight = true;
     try {
-        // Reuse a recent GPS fix so every capture can report without re-prompting.
-        const now = Date.now();
-        if (!cachedPos || (now - cachedPosAt) > GPS_CACHE_MS) {
-            try { cachedPos = await getCurrentPosition(); cachedPosAt = now; }
-            catch (_) { setLiveStatus("Auto-report skipped: GPS location unavailable."); return; }
-        }
-        const pos = cachedPos;
+        // A moving camera may be on a different road since the previous report.
+        let pos;
+        try { pos = await getCurrentPosition(); }
+        catch (_) { setLiveStatus("Auto-report skipped: GPS location unavailable."); return; }
         // Run WITH storage so this capture keeps its media, then file the report.
         const fd = new FormData();
         fd.append("file", new File([blob], "live-report.jpg", { type: "image/jpeg" }));
@@ -375,46 +369,92 @@ function setReportSummary() {
 }
 
 // ---------- Submit report ----------
+function enteredLocation() {
+    return { latitude: $("lat").valueAsNumber, longitude: $("lng").valueAsNumber };
+}
+
+function setReportPoint(lat, lng) {
+    $("lat").value = lat;
+    $("lng").value = lng;
+    syncReportPin();
+}
+
+function syncReportPin() {
+    locationRevision++;
+    drawReportPin();
+}
+
+function drawReportPin() {
+    if (!reportMapHandle) return;
+    const { L, map, marker } = reportMapHandle;
+    const pos = coordinatesFor(enteredLocation());
+    if (!pos) {
+        marker?.remove();
+        reportMapHandle.marker = null;
+        return;
+    }
+    if (marker) {
+        marker.setLatLng(pos);
+    } else {
+        reportMapHandle.marker = L.marker(pos, { draggable: true }).addTo(map)
+            .on("dragend", event => {
+                const point = event.target.getLatLng().wrap();
+                setReportPoint(point.lat, point.lng);
+            });
+    }
+    map.setView(pos, Math.max(map.getZoom(), 17), { animate: false });
+}
+
 async function initReportMap() {
-    if (reportMapHandle) return;
     setReportSummary();
+    if (reportMapHandle) {
+        reportMapHandle.map.invalidateSize();
+        return;
+    }
     try {
         const { L, map } = await createMap("reportMap");
-        reportMapHandle = { L, map };
-        window.__onLocationChange = (lat, lng) => {
-            reportLocation.lat = lat; reportLocation.lng = lng;
-            $("lat").value = lat.toFixed(6); $("lng").value = lng.toFixed(6);
-        };
-        let start = [12.97, 77.59];
-        if ($("lat").value && $("lng").value) start = [parseFloat($("lat").value), parseFloat($("lng").value)];
-        pickLocationMarker(L, map, start);
+        reportMapHandle = { L, map, marker: null };
+        map.on("click", event => {
+            const point = event.latlng.wrap();
+            setReportPoint(point.lat, point.lng);
+        });
+        // The initial map centre is just a viewport, never a submitted location.
+        drawReportPin();
     } catch (e) { $("reportMap").innerHTML = `<p class="muted">Map unavailable: ${escapeHtml(e.message)}</p>`; }
 }
 
 function bindReportForm() {
-    $("useMyLocation").addEventListener("click", async () => {
+    const locate = $("useMyLocation");
+    const submit = $("reportForm").querySelector('[type="submit"]');
+    locate.addEventListener("click", async () => {
+        const revision = ++locationRevision;
+        const label = locate.textContent;
+        locate.textContent = "Finding your location…";
+        locate.disabled = submit.disabled = true;
         try {
             const pos = await getCurrentPosition();
-            $("lat").value = pos.latitude; $("lng").value = pos.longitude;
-            reportLocation = pos;
-            if (reportMapHandle) {
-                reportMapHandle.map.setView([pos.latitude, pos.longitude], 16);
-            }
-        } catch (e) { alert("Location error: " + e.message); }
+            // A manual edit made while GPS was pending takes precedence.
+            if (revision === locationRevision) setReportPoint(pos.latitude, pos.longitude);
+        } catch (e) {
+            if (revision === locationRevision) alert("Location error: " + e.message);
+        } finally {
+            locate.textContent = label;
+            locate.disabled = submit.disabled = false;
+        }
     });
-    $("lat").addEventListener("input", () => { reportLocation.lat = parseFloat($("lat").value); });
-    $("lng").addEventListener("input", () => { reportLocation.lng = parseFloat($("lng").value); });
+    $("lat").addEventListener("input", syncReportPin);
+    $("lng").addEventListener("input", syncReportPin);
 
     $("reportForm").addEventListener("submit", async (e) => {
         e.preventDefault();
         const msg = $("reportMessage");
         msg.style.display = "none";
-        const lat = parseFloat($("lat").value), lng = parseFloat($("lng").value);
-        if (isNaN(lat) || isNaN(lng)) { showFormMsg(msg, "Valid GPS coordinates are required."); return; }
+        const location = enteredLocation();
+        if (!coordinatesFor(location)) { showFormMsg(msg, "Valid GPS coordinates are required."); return; }
 
         const payload = {
             media_type: "image",
-            location: { latitude: lat, longitude: lng },
+            location,
             address: $("address").value.trim() || null,
             description: $("description").value.trim() || null,
             category: $("category").value || null,
@@ -429,6 +469,7 @@ function bindReportForm() {
             showFormMsg(msg, "✅ Report " + created.id.slice(0, 8) + " submitted.", false);
             lastDetection = null;
             $("reportForm").reset();
+            syncReportPin();
             setTimeout(() => switchView("reports"), 1200);
         } catch (e) { showFormMsg(msg, e.message); }
     });
@@ -492,7 +533,7 @@ async function openDetail(id) {
             <h3>Report ${escapeHtml(report.id.slice(0, 10))}</h3>
             <div class="detail-badges">${statusBadge(report.status)} ${priorityBadge(report.priority)}</div>
             <p><strong>Potholes:</strong> ${report.pothole_count} · <strong>Confidence:</strong> ${report.max_confidence || "n/a"}%</p>
-            <p><strong>Location:</strong> ${escapeHtml(report.address || "—")} (${report.location ? report.location.latitude.toFixed(5) + ", " + report.location.longitude.toFixed(5) : "n/a"})</p>
+            <p><strong>Location:</strong> ${reportLocationHtml(report)}</p>
             <p><strong>Description:</strong> ${escapeHtml(report.description || "—")}</p>
             ${report.assigned_team_name ? `<p><strong>Assigned team:</strong> ${escapeHtml(report.assigned_team_name)}</p>` : ""}
             <div class="media-row">${media || `<p class="muted">No media stored for this report.</p>`}</div>
@@ -547,18 +588,16 @@ async function reloadNearby() {
 
 // ---------- Profile ----------
 function loadProfile() {
-    $("profileName").value = currentUser.displayName || "";
+    $("profileName").value = currentUser.display_name || "";
     $("profileEmail").value = currentUser.email || "";
-    getUserRole(currentUser.uid).then(r => $("profileRole").textContent = r);
     $("profileForm").onsubmit = async (e) => {
         e.preventDefault();
         const name = $("profileName").value.trim();
         const msg = $("profileMessage");
         try {
-            await currentUser.updateProfile({ displayName: name });
-            await firebase.firestore().collection("users").doc(currentUser.uid).update({
-                display_name: name, updated_at: new Date().toISOString(),
-            });
+            await apiFetch("/api/auth/me", { method: "PATCH", json: { display_name: name } });
+            currentUser.display_name = name;
+            await PDS.auth().currentUser.updateProfile({ displayName: name }).catch(() => {});
             $("userName").textContent = name || "there";
             showFormMsg(msg, "Profile updated.", false);
         } catch (e) { showFormMsg(msg, e.message); }
@@ -567,10 +606,9 @@ function loadProfile() {
 
 // ---------- Bootstrap ----------
 (async function () {
-    const session = await requireAuth(["user"]);
-    if (!session) return;
-    currentUser = session.user;
-    $("userName").textContent = currentUser.displayName || (currentUser.email || "there").split("@")[0];
+    currentUser = await requireAuth("user");
+    if (!currentUser) return;
+    $("userName").textContent = currentUser.display_name || (currentUser.email || "there").split("@")[0];
 
     initDetection();
     bindReportForm();

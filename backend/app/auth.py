@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from firebase_admin import auth as firebase_auth
 
 from . import firebase_client
 from .firebase_client import FirebaseNotConfigured
@@ -24,7 +25,7 @@ AUTHORITY_ROLE = "government_authority"
 class CurrentUser:
     uid: str
     email: str | None
-    role: str
+    role: str | None
     display_name: str | None
 
 
@@ -63,7 +64,8 @@ def _load_user(uid: str, decoded: dict) -> CurrentUser:
     return CurrentUser(
         uid=uid,
         email=email,
-        role=role or USER_ROLE,
+        # A new Firebase account may still need to finish choosing its role.
+        role=role,
         display_name=display_name,
     )
 
@@ -76,6 +78,11 @@ def get_current_user(
         decoded = firebase_client.auth_verify_id_token(token)
     except FirebaseNotConfigured as e:
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(e))
+    except firebase_auth.CertificateFetchError:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="The server couldn't reach Google to verify your sign-in. Please try again.",
+        )
     except Exception as e:
         # firebase_admin raises ValueError/ExpiredTokenError on bad tokens
         raise HTTPException(

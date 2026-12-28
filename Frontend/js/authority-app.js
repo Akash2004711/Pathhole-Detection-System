@@ -3,7 +3,6 @@
 // analytics and maintenance-team administration. All via /api/authority.
 
 let authorityUser = null;
-let authorityRole = "government_authority";
 let allReports = [];
 let page = 1;
 let authorityActiveView = "overview";
@@ -40,6 +39,7 @@ async function loadOverview() {
             stat("Completed", a.completed_repairs, "#16a34a"),
             stat("Rejected", a.rejected, "#6b7280"),
         ].join("");
+        $("govOverviewNote").textContent = "";
     } catch (e) { $("govOverviewNote").textContent = configHint(e); }
 }
 
@@ -76,9 +76,11 @@ async function loadReports(live = false) {
 }
 
 function filtered() {
-    const q = $("govSearch").value.toLowerCase();
+    const q = $("govSearch").value.trim().toLowerCase();
+    const coords = q.replace(/\s/g, "");
     return allReports.filter(r => !q ||
-        (r.address || "").toLowerCase().includes(q) || r.id.toLowerCase().includes(q));
+        (r.address || "").toLowerCase().includes(q) || r.id.toLowerCase().includes(q) ||
+        coordinatesFor(r.location)?.join(",").includes(coords));
 }
 
 function renderTable() {
@@ -92,7 +94,7 @@ function renderTable() {
         <tr>
             <td><button class="link-btn mono" data-open="${escapeHtml(r.id)}">${escapeHtml(r.id.slice(0, 8))}</button></td>
             <td class="small">${escapeHtml((r.created_at || "").slice(0, 10))}</td>
-            <td class="small">${escapeHtml(r.address || (r.location ? r.location.latitude.toFixed(3) + ", " + r.location.longitude.toFixed(3) : "—"))}</td>
+            <td class="small report-location">${reportLocationHtml(r)}</td>
             <td>${escapeHtml(r.pothole_count)}</td>
             <td>${escapeHtml(r.max_confidence || "—")}</td>
             <td>${statusBadge(r.status)}</td>
@@ -107,6 +109,28 @@ function renderTable() {
 }
 
 // ---------- Report detail + actions ----------
+let detailMap = null;
+
+function closeDetail() {
+    $("detailModal").style.display = "none";
+    detailMap?.remove();
+    detailMap = null;
+}
+
+async function showDetailMap(element, pos) {
+    try {
+        const { L, map } = await createMap(element, pos, 18);
+        if (!element.isConnected || $("detailModal").style.display === "none") {
+            map.remove();
+            return;
+        }
+        detailMap = map;
+        L.marker(pos, { title: "Reported pothole" }).addTo(map);
+    } catch (e) {
+        element.textContent = "Map unavailable. Use the coordinates or Google Maps link above.";
+    }
+}
+
 async function openDetail(id) {
     try {
         const [r, hist, teams] = await Promise.all([
@@ -115,6 +139,9 @@ async function openDetail(id) {
             apiFetch("/api/authority/maintenance-teams").catch(() => ({ teams: [] })),
         ]);
         window.__currentReport = r;
+        const pos = coordinatesFor(r.location);
+        detailMap?.remove();
+        detailMap = null;
         const media = [
             r.original_url ? `<img src="${r.original_url}" class="detail-img">` : "",
             r.annotated_url ? `<img src="${r.annotated_url}" class="detail-img">` : "",
@@ -125,7 +152,8 @@ async function openDetail(id) {
         $("detailBody").innerHTML = `
             <h3>Report ${escapeHtml(r.id.slice(0, 10))} ${statusBadge(r.status)} ${priorityBadge(r.priority)}</h3>
             <p><strong>Potholes:</strong> ${r.pothole_count} · <strong>Confidence:</strong> ${escapeHtml(r.max_confidence || "n/a")}</p>
-            <p><strong>Location:</strong> ${escapeHtml(r.address || "—")} (${r.location ? r.location.latitude.toFixed(5) + ", " + r.location.longitude.toFixed(5) : "n/a"})</p>
+            <p class="report-location"><strong>Location:</strong> ${reportLocationHtml(r)}</p>
+            ${pos ? '<div class="map" id="detailMap" aria-label="Reported pothole location"></div>' : ""}
             <p><strong>Description:</strong> ${escapeHtml(r.description || "—")}</p>
             <p><strong>Team:</strong> ${escapeHtml(r.assigned_team_name || "—")}</p>
             <div class="media-row">${media || '<p class="muted">No media.</p>'}</div>
@@ -170,6 +198,7 @@ async function openDetail(id) {
                  <span class="muted small">${escapeHtml((h.created_at || "").replace("T", " ").slice(0, 19))}</span>
                  ${h.reason ? `<span class="small">— ${escapeHtml(h.reason)}</span>` : ""}</div>`).join("")}</div>`;
         $("detailModal").style.display = "flex";
+        if (pos) showDetailMap($("detailMap"), pos);
         bindActions(r);
     } catch (e) { alert("Could not open report: " + e.message); }
 }
@@ -228,7 +257,11 @@ async function uploadEvidence(reportId, file) {
 
 // ---------- Map ----------
 async function initMap() {
-    if (window.__govMap) { reloadGovMap(); return; }
+    if (window.__govMap) {
+        window.__govMap.map.invalidateSize();
+        reloadGovMap();
+        return;
+    }
     try {
         const { L, map } = await createMap("govMap");
         window.__govMap = { L, map, layer: null };
@@ -236,16 +269,30 @@ async function initMap() {
     } catch (e) { $("govMap").innerHTML = `<p class="muted">Map unavailable: ${escapeHtml(e.message)}</p>`; }
 }
 
-async function reloadGovMap() {
-    const { L, map } = window.__govMap;
-    if (window.__govMap.layer) window.__govMap.layer.remove();
+async function reloadGovMap(live = false) {
+    const state = window.__govMap;
+    if (!state) return;
+    const { L, map } = state;
     let url = "/api/authority/reports?limit=500";
     if ($("mapStatusFilter").value) url += "&status=" + encodeURIComponent($("mapStatusFilter").value);
     if ($("mapPriorityFilter").value) url += "&priority=" + encodeURIComponent($("mapPriorityFilter").value);
+    state.url = url;
     try {
         const { reports } = await apiFetch(url);
-        window.__govMap.layer = addReportMarkers(L, map, reports);
-    } catch (e) { /* ignore */ }
+        if (state.url !== url) return;
+        const located = reports.filter(r => coordinatesFor(r.location));
+        $("govMapNote").textContent = located.length
+            ? "Select a pin to see the address and exact coordinates."
+            : "No reports with coordinates match these filters.";
+        // Leave the selected popup and zoom intact during background polling.
+        const snapshot = JSON.stringify(located.map(r =>
+            [r.id, r.location, r.address, r.status, r.priority, r.pothole_count]));
+        if (live && state.snapshot === snapshot) return;
+        const fit = !live || !state.layer?.getLayers().length;
+        state.layer?.remove();
+        state.layer = addReportMarkers(L, map, located, fit);
+        state.snapshot = snapshot;
+    } catch (e) { $("govMapNote").textContent = configHint(e); }
 }
 
 // ---------- Analytics ----------
@@ -313,28 +360,20 @@ function bindTeamForm() {
 
 // ---------- Profile ----------
 function loadProfile() {
-    $("govName").textContent = authorityUser.displayName || "—";
+    $("govName").textContent = authorityUser.display_name || "—";
     $("govEmail").textContent = authorityUser.email || "—";
-    // Use the role already resolved authoritatively by requireAuth (from the
-    // backend) instead of a second client-side Firestore read that can return
-    // empty when offline. Fall back to the live role only if something changed.
-    $("govRole").textContent = authorityRole || "government_authority";
-    getUserRole(authorityUser.uid)
-        .then(r => { if (r) { authorityRole = r; $("govRole").textContent = r; } })
-        .catch(() => { /* keep the resolved role already shown */ });
 }
 
 // ---------- Bootstrap ----------
 (async function () {
-    const session = await requireAuth(["government_authority"]);
-    if (!session) return;
-    authorityUser = session.user;
-    authorityRole = session.role || "government_authority";
+    authorityUser = await requireAuth("government_authority");
+    if (!authorityUser) return;
+    $("authorityName").textContent = authorityUser.display_name || authorityUser.email;
 
     document.querySelectorAll(".nav-btn[data-view]").forEach(b =>
         b.addEventListener("click", () => switchView(b.dataset.view)));
     $("logoutBtn").addEventListener("click", logoutUser);
-    $("closeDetail").addEventListener("click", () => $("detailModal").style.display = "none");
+    $("closeDetail").addEventListener("click", closeDetail);
     $("govReload").addEventListener("click", loadReports);
     $("govSearch").addEventListener("input", renderTable);
     $("prevPage").addEventListener("click", () => { page--; renderTable(); });
@@ -342,8 +381,8 @@ function loadProfile() {
     $("mapStatusFilter").innerHTML = `<option value="">All statuses</option>` +
         Object.entries(STATUS_LABELS).map(([k, v]) =>
             `<option value="${escapeHtml(k)}">${escapeHtml(v)}</option>`).join("");
-    $("mapStatusFilter").addEventListener("change", reloadGovMap);
-    $("mapPriorityFilter").addEventListener("change", reloadGovMap);
+    $("mapStatusFilter").addEventListener("change", () => reloadGovMap());
+    $("mapPriorityFilter").addEventListener("change", () => reloadGovMap());
     bindTeamForm();
 
     loadOverview();
@@ -356,6 +395,6 @@ function loadProfile() {
         else if (authorityActiveView === "reports") await loadReports(true);
         else if (authorityActiveView === "analytics") await loadAnalytics();
         else if (authorityActiveView === "teams") await loadTeams();
-        else if (authorityActiveView === "map" && window.__govMap) await reloadGovMap();
+        else if (authorityActiveView === "map" && window.__govMap) await reloadGovMap(true);
     });
 })();

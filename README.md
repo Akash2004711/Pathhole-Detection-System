@@ -169,7 +169,7 @@ hiding a button.
 | `reports/{id}` | A pothole report | `reporter_uid, media_type, detections, pothole_count, max_confidence, location{latitude,longitude}, address, description, category, original_object, annotated_object, status, priority, assigned_team_id/name, verified_by/at, completed_at, *_at` |
 | `reportHistory/{id}` | Append-only audit | `report_id, event, previous, new, actor_uid, reason, created_at` |
 | `maintenanceTeams/{id}` | Repair crews | `name, contact_email, jurisdiction, active` |
-| `notificationLogs/{id}` | Email attempts | `report_id, event, recipient, delivered, created_at` |
+| `notificationLogs/{id}` | Email attempts | `report_id, event, recipient, audience, status, delivered, created_at` |
 
 Storage layout: `reports/{id}/{original|annotated|repair-evidence}/…` and
 `detection_uploads/{uid}/…`.
@@ -178,9 +178,11 @@ Storage layout: `reports/{id}/{original|annotated|repair-evidence}/…` and
 
 - Users register/login via the **Firebase Web SDK**; every protected API call
   sends the Firebase **ID token**, verified server-side with the Admin SDK.
-- The **role is read from Firestore** (`users/{uid}.role`) — never trusted from
-  the client. A custom Auth claim is also set by the admin script so rules that
-  inspect `request.auth.token.role` pass.
+- The backend reads the role from Firestore (`users/{uid}.role`) and falls back
+  to the verified Firebase ID token's role claim when the saved role is absent.
+  Sign-in and both dashboards use `GET /api/auth/me` to check the account.
+  Accounts with neither role finish registration on sign-in. Government
+  Authority registration requires the configured authority signup code.
 - **IDOR protection:** a user can only read their own reports; authority users
   read all.
 - **Status transitions** are validated on the backend (invalid ones return `409`).
@@ -313,6 +315,8 @@ The backend also serves the frontend at the same origin:
 |--------|------|--------|
 | GET | `/api/health` | public |
 | GET | `/api/config` | public (non-secret) |
+| GET / PATCH | `/api/auth/me` | signed in, read own account or update display name |
+| POST | `/api/auth/register-profile` | signed in, finish account setup |
 | POST | `/api/detection/image?store=true\|false` | user |
 | POST | `/api/detection/video` | user |
 | POST | `/api/reports` | user |
@@ -382,3 +386,34 @@ weights are intentionally separated and skipped unless you provide them.
 
 *No fabricated screenshots, accuracy figures or detection results are included;
 run the app with real model weights and credentials to see genuine output.*
+
+### Gmail notifications
+
+Configure the authority's Gmail account in `backend/.env`:
+
+```dotenv
+EMAIL_ENABLED=true
+EMAIL_HOST=smtp.gmail.com
+EMAIL_PORT=587
+EMAIL_USE_TLS=true
+EMAIL_USERNAME=authority@gmail.com
+EMAIL_PASSWORD=your-google-app-password
+EMAIL_FROM=authority@gmail.com
+AUTHORITY_ALERT_EMAIL=authority@gmail.com
+APP_BASE_URL=http://127.0.0.1:8000
+```
+
+Enable 2-Step Verification for the sending account and create a [Google app password](https://myaccount.google.com/apppasswords).
+Put the 16-character value in `EMAIL_PASSWORD` and restart the backend. Spaces between groups are accepted.
+Run `python -m scripts.check_email` from `backend` to verify SMTP authentication without sending mail.
+On Windows with Python 3.13, use `py -3.13 -m scripts.check_email`.
+If the check reports `authentication_failed`, confirm that the Google account that issued
+the app password matches `EMAIL_USERNAME`. The destination `AUTHORITY_ALERT_EMAIL` can be a
+different inbox. Changing the destination alone won't fix a rejected sender login.
+The health endpoint checks configuration only. Set `APP_BASE_URL` to the frontend URL recipients can reach.
+
+Submission sends an authority alert with the reporter's Reply-To address and a separate citizen receipt.
+Status changes email the reporter from the configured account. Each attempt has its own Firestore
+`notificationLogs` entry. The `delivered` flag means the provider accepted the message
+(`status=smtp_accepted`). Inbox placement is unconfirmed. A failed attempt includes a status such as
+`gmail_app_password_required`, `authentication_failed` or `recipient_refused`. Failed messages are not replayed automatically.

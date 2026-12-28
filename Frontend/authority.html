@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="style.css">
 </head>
 
-<body class="dash-body authority">
+<body class="dash-body authority checking-account">
 
     <nav class="topnav navy">
         <div class="brand">🏛️ <span>Authority Console</span></div>
@@ -28,6 +28,7 @@
         <!-- OVERVIEW -->
         <section id="view-overview" class="view">
             <h2>Authority overview</h2>
+            <p class="small-text">Signed in as <strong id="authorityName"></strong></p>
             <div class="stat-grid" id="govStats"></div>
             <p id="govOverviewNote" class="small-text"></p>
         </section>
@@ -37,7 +38,7 @@
             <div class="card">
                 <h2>📋 Report management</h2>
                 <div class="toolbar">
-                    <input type="text" id="govSearch" placeholder="Search address / ID...">
+                    <input type="text" id="govSearch" placeholder="Address, coordinates or ID">
                     <select id="govStatusFilter"><option value="">All statuses</option></select>
                     <select id="govPriorityFilter">
                         <option value="">All priorities</option>
@@ -72,6 +73,7 @@
                     </select>
                 </div>
                 <div id="govMap" class="map tall"></div>
+                <p id="govMapNote" class="small-text" role="status"></p>
             </div>
         </section>
 
@@ -103,7 +105,7 @@
                 <h2>👤 Authority profile</h2>
                 <p>Name: <strong id="govName"></strong></p>
                 <p>Email: <strong id="govEmail"></strong></p>
-                <p>Role: <strong id="govRole"></strong></p>
+                <p>Role: <strong>Government Authority</strong></p>
                 <p class="small-text">Account and role management is handled by an administrator. Use Logout to sign out.</p>
             </div>
         </section>
@@ -120,12 +122,11 @@
 
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
-    <script src="js/common.js"></script>
-    <script src="js/auth.js"></script>
-    <script src="js/map.js"></script>
-    <script src="js/authority-app.js"></script>
+    <script src="js/common.js?v=firebase-2"></script>
+    <script src="js/auth.js?v=firebase-3"></script>
+    <script src="js/map.js?v=locations-1"></script>
+    <script src="js/authority-app.js?v=locations-1"></script>
 
 </body>
 

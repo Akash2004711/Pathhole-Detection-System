@@ -18,19 +18,36 @@ from __future__ import annotations
 
 import time
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from firebase_admin import auth as fauth
 
 from .. import firebase_client
-from ..auth import AUTHORITY_ROLE, USER_ROLE, CurrentUser, get_current_user
+from ..auth import AUTHORITY_ROLE, CurrentUser, get_current_user
 from ..config import get_settings
-from ..schemas import RegisterProfileRequest
+from ..schemas import ProfileNameUpdate, RegisterProfileRequest
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
 def _utcnow() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+@router.get("/me")
+def my_profile(response: Response, user: CurrentUser = Depends(get_current_user)) -> CurrentUser:
+    """Use the same verified identity and role as the protected dashboard APIs."""
+    response.headers["Cache-Control"] = "no-store"
+    return user
+
+
+@router.patch("/me")
+def update_name(req: ProfileNameUpdate, user: CurrentUser = Depends(get_current_user)):
+    """Update only the caller's name, including for accounts with only Auth claims."""
+    name = req.display_name.strip()
+    firebase_client.db().collection("users").document(user.uid).set(
+        {"display_name": name, "updated_at": _utcnow()}, merge=True
+    )
+    return {"display_name": name}
 
 
 @router.post("/register-profile")
@@ -45,8 +62,11 @@ def register_profile(
             detail="Firebase is not configured; registration is unavailable.",
         )
 
+    if user.role is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, detail="This account already has a role. Sign in again.")
+
     settings = get_settings()
-    requested_role = req.role if req.role in (USER_ROLE, AUTHORITY_ROLE) else USER_ROLE
+    requested_role = req.role
 
     if requested_role == AUTHORITY_ROLE:
         if not settings.authority_signup_code:

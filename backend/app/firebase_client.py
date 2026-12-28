@@ -10,7 +10,9 @@ side only.
 """
 from __future__ import annotations
 
+import logging
 import threading
+from time import sleep
 from typing import Any
 
 import firebase_admin
@@ -19,6 +21,7 @@ from firebase_admin import auth as _auth
 
 from .config import get_settings
 
+logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _app = None  # type: ignore[assignment]
 
@@ -99,4 +102,18 @@ def auth_verify_id_token(token: str) -> dict:
     surfaces as FirebaseNotConfigured (503) rather than a generic 401.
     """
     get_app()
-    return _auth.verify_id_token(token, check_revoked=True)
+
+    def verify() -> dict:
+        # Firebase can issue a token a few seconds ahead of this server's clock.
+        return _auth.verify_id_token(token, check_revoked=True, clock_skew_seconds=5)
+
+    try:
+        return verify()
+    except _auth.CertificateFetchError:
+        # Retry only the failed certificate download, before any route runs.
+        logger.warning(
+            "Firebase certificate download failed. Retrying once. "
+            "Check backend HTTPS and proxy access to www.googleapis.com if this persists."
+        )
+        sleep(1)
+        return verify()

@@ -2,9 +2,11 @@
 // key, as permitted by the spec. If GOOGLE_MAPS_API_KEY is configured the app
 // still works; Leaflet is the default, honest, always-available map layer.
 
+let leafletLoading;
 function loadLeaflet() {
-    return new Promise((resolve, reject) => {
-        if (window.L) return resolve(window.L);
+    if (window.L) return Promise.resolve(window.L);
+    if (leafletLoading) return leafletLoading;
+    leafletLoading = new Promise((resolve, reject) => {
         const css = document.createElement("link");
         css.rel = "stylesheet";
         css.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
@@ -12,9 +14,13 @@ function loadLeaflet() {
         const js = document.createElement("script");
         js.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
         js.onload = () => resolve(window.L);
-        js.onerror = reject;
+        js.onerror = () => {
+            leafletLoading = null;
+            reject(new Error("Could not load the map. Check your connection."));
+        };
         document.head.appendChild(js);
     });
+    return leafletLoading;
 }
 
 const STATUS_MARKER_COLORS = {
@@ -33,13 +39,29 @@ async function createMap(elementId, center = [12.97, 77.59], zoom = 12) {
     return { L, map };
 }
 
-// Plot report markers with popups. Returns array of layer handles.
-function addReportMarkers(L, map, reports) {
+// Keep the original numeric precision for display, map pins and navigation.
+function coordinatesFor(location) {
+    const { latitude, longitude } = location || {};
+    if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 ||
+        !Number.isFinite(longitude) || Math.abs(longitude) > 180) return null;
+    return [latitude, longitude];
+}
+
+function reportLocationHtml(report) {
+    const pos = coordinatesFor(report.location);
+    const address = report.address ? escapeHtml(report.address) + "<br>" : "";
+    if (!pos) return address + "Coordinates unavailable";
+    const query = encodeURIComponent(pos.join(","));
+    return address + `<span class="mono">${pos.join(", ")}</span><br>` +
+        `<a href="https://www.google.com/maps/search/?api=1&amp;query=${query}" target="_blank" rel="noopener noreferrer">Open in Google Maps</a>`;
+}
+
+function addReportMarkers(L, map, reports, fit = true) {
     const layer = L.layerGroup().addTo(map);
     const bounds = [];
     reports.forEach(r => {
-        if (!r.location || r.location.latitude == null) return;
-        const pos = [r.location.latitude, r.location.longitude];
+        const pos = coordinatesFor(r.location);
+        if (!pos) return;
         bounds.push(pos);
         const color = STATUS_MARKER_COLORS[r.status] || "#2563eb";
         const marker = L.circleMarker(pos, {
@@ -49,26 +71,14 @@ function addReportMarkers(L, map, reports) {
             `<strong>Report ${escapeHtml(r.id.slice(0, 8))}</strong><br>` +
             `Status: ${escapeHtml(STATUS_LABELS[r.status] || r.status)}<br>` +
             `Potholes: ${escapeHtml(r.pothole_count)}<br>` +
-            (r.address ? `Location: ${escapeHtml(r.address)}<br>` : "") +
-            (r.priority ? `Priority: ${escapeHtml(r.priority)}<br>` : "")
+            (r.priority ? `Priority: ${escapeHtml(r.priority)}<br>` : "") +
+            reportLocationHtml(r)
         );
         marker.on("click", () => { if (window.__onMarkerClick) window.__onMarkerClick(r); });
         layer.addLayer(marker);
     });
-    if (bounds.length) map.fitBounds(bounds, { padding: [30, 30] });
+    if (fit && bounds.length) map.fitBounds(bounds, { padding: [30, 30], maxZoom: 18 });
     return layer;
-}
-
-// A single draggable marker for picking/adjusting a report location.
-function pickLocationMarker(L, map, pos) {
-    let marker = L.marker(pos, { draggable: true }).addTo(map);
-    marker.on("dragend", () => {
-        const p = marker.getLatLng();
-        if (window.__onLocationChange) window.__onLocationChange(p.lat, p.lng);
-    });
-    map.setView(pos, Math.max(map.getZoom(), 15));
-    if (window.__onLocationChange) window.__onLocationChange(pos[0], pos[1]);
-    return marker;
 }
 
 // Request the browser's current position (explicit permission).
@@ -81,7 +91,7 @@ function getCurrentPosition() {
         navigator.geolocation.getCurrentPosition(
             pos => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
             err => reject(err),
-            { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+            { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
         );
     });
 }

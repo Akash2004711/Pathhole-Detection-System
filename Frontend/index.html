@@ -5,7 +5,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Pothole Detection System | AI-Powered Road Reporting</title>
-    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="style.css?v=auth-4">
 </head>
 
 <body class="auth-body">
@@ -30,6 +30,7 @@
         </section>
 
         <section class="card auth-card">
+            <p id="setupNote" hidden>Finish setting up your account. Confirm your name and choose your account type.</p>
             <div class="tabs">
                 <button type="button" id="tabLogin" class="tab active">Sign in</button>
                 <button type="button" id="tabRegister" class="tab">Register</button>
@@ -38,42 +39,59 @@
             <!-- LOGIN -->
             <form id="loginForm" class="auth-form">
                 <label for="loginEmail">Email</label>
-                <input type="email" id="loginEmail" autocomplete="email" required>
+                <input type="email" id="loginEmail" name="email" autocomplete="username" required>
 
                 <label for="loginPassword">Password</label>
-                <input type="password" id="loginPassword" autocomplete="current-password" required>
+                <div class="password-field">
+                    <input type="password" id="loginPassword" name="password" autocomplete="current-password" required>
+                    <button type="button" class="link-btn password-toggle" aria-controls="loginPassword" aria-label="Show password">Show</button>
+                </div>
 
                 <button type="submit" class="detect-button full">Sign in</button>
                 <button type="button" id="forgotBtn" class="link-btn">Forgot password?</button>
             </form>
 
+            <form id="resetForm" class="auth-form" hidden>
+                <h2>Reset your password</h2>
+                <p class="muted">Enter the email you used to register for this app.</p>
+                <label for="resetEmail">Email</label>
+                <input type="email" id="resetEmail" name="email" autocomplete="email" required>
+                <button type="submit" class="detect-button full">Send reset link</button>
+                <button type="button" id="backToLogin" class="link-btn">Back to sign in</button>
+            </form>
+
             <!-- REGISTER -->
-            <form id="registerForm" class="auth-form" style="display:none">
+            <form id="registerForm" class="auth-form" hidden>
                 <label for="regName">Full name</label>
-                <input type="text" id="regName" autocomplete="name" required>
+                <input type="text" id="regName" maxlength="120" autocomplete="name" required>
 
                 <label for="regEmail">Email</label>
-                <input type="email" id="regEmail" autocomplete="email" required>
+                <input type="email" id="regEmail" name="email" autocomplete="username" required>
 
                 <label for="regPassword">Password (min 6 characters)</label>
-                <input type="password" id="regPassword" autocomplete="new-password" minlength="6" required>
+                <div class="password-field">
+                    <input type="password" id="regPassword" name="password" autocomplete="new-password" minlength="6" required>
+                    <button type="button" class="link-btn password-toggle" aria-controls="regPassword" aria-label="Show password">Show</button>
+                </div>
 
                 <label>Account type</label>
                 <div class="radio-row">
-                    <label class="radio"><input type="radio" name="regRole" value="user" checked> Citizen</label>
+                    <label class="radio"><input type="radio" name="regRole" value="user" required> Citizen</label>
                     <label class="radio"><input type="radio" name="regRole" value="government_authority"> Government Authority</label>
                 </div>
 
                 <div id="authorityCodeField" style="display:none">
                     <label for="regCode">Authority signup code</label>
-                    <input type="text" id="regCode" autocomplete="off" placeholder="Enter the authority code">
+                    <input type="password" id="regCode" maxlength="200" autocomplete="off" placeholder="Enter the authority code">
                     <p class="small-text muted">Required to register as a government authority.</p>
                 </div>
 
                 <button type="submit" class="detect-button full">Create account</button>
             </form>
 
-            <div id="authMessage" class="error-message"></div>
+            <div id="authMessage" class="error-message" role="status"></div>
+            <button type="button" class="link-btn" id="retryAccount" hidden>Retry verification</button>
+            <button type="button" class="link-btn" id="switchAccount" hidden>Sign out and use another account</button>
         </section>
 
         <p class="config-note" id="configNote"></p>
@@ -87,94 +105,10 @@
     <!-- Firebase (compat builds so plain JS pages can use them directly) -->
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
-    <script src="js/common.js"></script>
-    <script src="js/auth.js"></script>
-    <script>
-        const authMessage = document.getElementById("authMessage");
-        const loginForm = document.getElementById("loginForm");
-        const registerForm = document.getElementById("registerForm");
-        const tabLogin = document.getElementById("tabLogin");
-        const tabRegister = document.getElementById("tabRegister");
-
-        function showMsg(text, isError = true) {
-            authMessage.style.display = "block";
-            authMessage.className = isError ? "error-message" : "success-note";
-            authMessage.textContent = text;
-        }
-
-        tabLogin.addEventListener("click", () => {
-            tabLogin.classList.add("active"); tabRegister.classList.remove("active");
-            loginForm.style.display = "block"; registerForm.style.display = "none";
-        });
-        tabRegister.addEventListener("click", () => {
-            tabRegister.classList.add("active"); tabLogin.classList.remove("active");
-            registerForm.style.display = "block"; loginForm.style.display = "none";
-        });
-
-        async function redirectByRole(user) {
-            const role = await getUserRole(user.uid);
-            window.location.href = role === "government_authority" ? "authority.html" : "user.html";
-        }
-
-        loginForm.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            authMessage.style.display = "none";
-            try {
-                const user = await loginUser(
-                    document.getElementById("loginEmail").value.trim(),
-                    document.getElementById("loginPassword").value);
-                showMsg("Signed in. Redirecting...", false);
-                await redirectByRole(user);
-            } catch (err) { showMsg(err.message); }
-        });
-
-        registerForm.addEventListener("submit", async (e) => {
-            e.preventDefault();
-            authMessage.style.display = "none";
-            try {
-                const role = (document.querySelector('input[name="regRole"]:checked') || {}).value || "user";
-                const code = document.getElementById("regCode").value.trim() || null;
-                const user = await registerUser(
-                    document.getElementById("regEmail").value.trim(),
-                    document.getElementById("regPassword").value,
-                    document.getElementById("regName").value.trim(),
-                    role, code);
-                showMsg("Account created. Redirecting...", false);
-                await redirectByRole(user);
-            } catch (err) { showMsg(err.message); }
-        });
-
-        document.querySelectorAll('input[name="regRole"]').forEach(r =>
-            r.addEventListener("change", () => {
-                const isAuthority = document.querySelector('input[name="regRole"]:checked').value === "government_authority";
-                document.getElementById("authorityCodeField").style.display = isAuthority ? "block" : "none";
-            }));
-
-        document.getElementById("forgotBtn").addEventListener("click", async () => {
-            const email = document.getElementById("loginEmail").value.trim();
-            if (!email) { showMsg("Enter your email above first."); return; }
-            try {
-                await PDS.auth().sendPasswordResetEmail(email);
-                showMsg("Password reset email sent.", false);
-            } catch (err) { showMsg(err.message); }
-        });
-
-        (async () => {
-            await PDS.loadConfig();
-            const note = document.getElementById("configNote");
-            if (!PDS.firebaseEnabled()) {
-                note.textContent = "Firebase is not configured yet. Add the Firebase web config to backend/.env " +
-                    "(FIREBASE_API_KEY, FIREBASE_AUTH_DOMAIN, etc.) and restart the backend to enable login.";
-                note.style.display = "block";
-            }
-            // Already signed in? Go straight to the right dashboard.
-            const auth = PDS.auth();
-            if (auth && auth.currentUser) redirectByRole(auth.currentUser);
-        })();
-    </script>
-
+    <script src="js/common.js?v=firebase-2"></script>
+    <script src="js/auth.js?v=firebase-2"></script>
+    <script src="js/sign-in.js?v=firebase-4"></script>
 </body>
 
 </html>
