@@ -1,5 +1,12 @@
 # AI-Powered Pothole Detection and Reporting System
 
+**[Open the live app](https://aaaa-71845.web.app/)** · [Try detection without signing in](https://aaaa-71845.web.app/user.html?detect)
+
+The [Firebase Hosting version](#19-deployment) runs YOLO in your browser. Sign in
+to submit a location and report details to the project database. Photos and
+videos stay on your device. The full FastAPI setup below also supports email
+alerts, media storage and repair management.
+
 An end-to-end road-safety application that detects potholes from images,
 videos and live camera captures using a YOLO model, attaches GPS locations,
 stores reports in **Firebase (Firestore)**, notifies authorities by email, and
@@ -353,12 +360,53 @@ weights are intentionally separated and skipped unless you provide them.
 
 ## 19. Deployment
 
-- **Backend:** containerise `backend/` (Uvicorn) or deploy to any Python host;
-  set the environment variables and mount the service-account securely.
-- **Frontend:** served by the backend, or host `Frontend/` on Firebase Hosting
-  (point `FRONTEND_ORIGINS`/CORS at the hosting domain).
-- **Rules:** `firebase deploy --only firestore:rules,storage`.
-- Always use **HTTPS in production** (camera + geolocation require it).
+### Firebase Hosting
+
+[Open the hosted app](https://aaaa-71845.web.app/) or [try the detector](https://aaaa-71845.web.app/user.html?detect).
+The first detection downloads about 34 MB of YOLO weights and ONNX Runtime Web.
+Use a photo, a camera feed, or a browser-decodable video up to two minutes long.
+Video analysis samples one frame per second.
+
+- **Citizen accounts** can submit report details, coordinates and detection
+  results to Firestore. My Reports and Nearby use the last 200 report IDs
+  saved in this browser for the account. Clearing site data removes that local
+  index. The reports remain in Firestore.
+- **Authority accounts** with the Firebase authority claim can view up to 500
+  recent reports, maps and analytics, and manage teams. Refresh the view to
+  fetch changes. An administrator grants the role using the script in section 11.
+- **Server features** including authority self-registration, repair actions,
+  media uploads, cross-device citizen report lists and SMTP alerts require FastAPI.
+  The hosted app submits to this project's dashboard. It does not dispatch a
+  request to a municipal service.
+
+To reproduce this build, use the [documented checkpoint](#13-model-weights)
+at `backend/models/pothole_yolov8.pt`, set the Firebase web fields in
+`backend/.env`, and configure email/password sign-in and the repository's
+Firestore rules in your Firebase project. Run from the repository root in
+a separate Python environment with Node.js and the Firebase CLI installed.
+
+```bash
+python -m pip install ultralytics==8.4.184 onnx==1.19.1 python-dotenv
+npm install --prefix backend/tmp/web-build --ignore-scripts onnxruntime-web@1.22.0
+python firebase/export_model.py
+python firebase/build_hosting.py
+cd firebase
+firebase deploy --only hosting --project YOUR_FIREBASE_PROJECT_ID
+```
+
+The build copies an explicit list of public files into `firebase/dist/`.
+It includes the Firebase web configuration. The Firebase Admin key, authority
+signup code, SMTP settings and raw environment file stay outside that directory.
+Rebuild and redeploy after changing the frontend. Pushing to GitHub alone
+does not update the hosted site.
+
+### Full FastAPI deployment
+
+Serve the repository's `Frontend/` directory and APIs together through Uvicorn
+behind HTTPS. Set the backend environment variables, mount the service account
+securely and provide the trained model. Use the public origin for `APP_BASE_URL`.
+Deploy the rules from `firebase/` with `firebase deploy --only firestore:rules,storage`
+for a project with both Firestore and Storage configured.
 
 ## 20. Current limitations
 

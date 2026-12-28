@@ -100,7 +100,7 @@ function renderTable() {
             <td>${statusBadge(r.status)}</td>
             <td>${priorityBadge(r.priority)}</td>
             <td class="small">${escapeHtml(r.assigned_team_name || "—")}</td>
-            <td><button class="link-btn" data-open="${escapeHtml(r.id)}">Manage</button></td>
+            <td><button class="link-btn" data-open="${escapeHtml(r.id)}">${window.hostedApp ? "View" : "Manage"}</button></td>
         </tr>`).join("") ||
         `<tr><td colspan="9" class="muted">No reports found.</td></tr>`;
 
@@ -199,7 +199,8 @@ async function openDetail(id) {
                  ${h.reason ? `<span class="small">— ${escapeHtml(h.reason)}</span>` : ""}</div>`).join("")}</div>`;
         $("detailModal").style.display = "flex";
         if (pos) showDetailMap($("detailMap"), pos);
-        bindActions(r);
+        if (window.hostedApp) $("detailBody").querySelector(".action-panel").remove();
+        else bindActions(r);
     } catch (e) { alert("Could not open report: " + e.message); }
 }
 

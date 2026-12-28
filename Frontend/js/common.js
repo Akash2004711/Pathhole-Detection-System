@@ -12,7 +12,7 @@ const PDS = {
     async loadConfig() {
         if (this.config) return this.config;
         try {
-            const res = await fetch(API_BASE + "/api/config");
+            const res = await fetch(API_BASE + (window.hostedApp ? "/config.json" : "/api/config"));
             this.config = await res.json();
         } catch (e) {
             console.error("Failed to load /api/config:", e);
@@ -41,6 +41,7 @@ const PDS = {
 
 // Authenticated fetch helper: attaches the Firebase ID token.
 async function apiFetch(path, options = {}) {
+    if (window.hostedApp) return window.hostedApp.request(path, options);
     const auth = PDS.auth();
     const headers = Object.assign({}, options.headers || {});
     if (auth && auth.currentUser) {
@@ -128,6 +129,8 @@ function setLiveStatus(text, ok = true) {
 }
 
 function startLive(tick, intervalMs = LIVE.intervalMs) {
+    // Hosted dashboards load on view changes. Avoid polling billable Firestore reads.
+    if (window.hostedApp) return;
     ensureLiveBadge();
     stopLive();
     const run = () => {

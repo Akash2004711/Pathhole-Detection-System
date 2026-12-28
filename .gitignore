@@ -41,3 +41,7 @@ storage/
 Thumbs.db
 .idea/
 .vscode/
+
+# Generated Firebase Hosting output
+/firebase/dist/
+/firebase/.firebase/

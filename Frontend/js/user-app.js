@@ -15,7 +15,7 @@ const $ = (id) => document.getElementById(id);
 
 // ---------- View switching ----------
 function switchView(name) {
-    if (userActiveView === "detect" && name !== "detect") stopLiveDetection();
+    if (userActiveView === "detect" && name !== "detect") stopCamera();
     userActiveView = name;
     document.querySelectorAll(".view").forEach(v => v.style.display = "none");
     const el = $("view-" + name);
@@ -210,6 +210,7 @@ async function liveTick() {
         const t0 = performance.now();
         const data = await apiFetch("/api/detection/image?store=false", { method: "POST", body: fd });
         const rtt = Math.round(performance.now() - t0);
+        if (!liveRunning) return;
         lastDetection = data;                     // "Use for report" stays live
         drawLiveOverlay(data, w, h);
         updateLiveHud(data, rtt);
@@ -320,7 +321,7 @@ async function runDetection(type) {
 
     try {
         const data = await apiFetch(path, { method: "POST", body: fd });
-        lastDetection = data;
+        lastDetection = type === "image" ? data : null;
         renderDetectionResult(data, type);
     } catch (e) {
         $("detectError").style.display = "block";
@@ -348,13 +349,13 @@ function renderDetectionResult(data, type) {
                 `<div class="result-box"><strong>#${i + 1}</strong> ${escapeHtml(d.class_name)} — ${d.confidence}%</div>`
             ).join("");
         if (type === "video") {
-            $("resultInfo").innerHTML += `<p class="muted small">Video counts are per-frame detections (sampled every N frames); they may repeat the same physical pothole across frames.</p>`;
+            $("resultInfo").innerHTML += `<p class="muted small">Video counts include each sampled frame and can repeat the same pothole.</p>`;
         }
     } else {
         $("resultInfo").innerHTML = `<div class="no-result"><h3>✅ No pothole detected</h3><p>The model found no potholes in this ${type}.</p></div>`;
     }
     // Only image detections can be attached to a single report submission.
-    $("useForReportBtn").style.display = type === "image" ? "inline-block" : "none";
+    $("useForReportBtn").style.display = type === "image" && !window.hostedApp?.guest ? "inline-block" : "none";
     $("resultCard").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
@@ -528,7 +529,7 @@ async function openDetail(id) {
             report.annotated_url ? `<img src="${report.annotated_url}" class="detail-img" alt="annotated">` : "",
             report.repair_evidence_url ? `<img src="${report.repair_evidence_url}" class="detail-img" alt="repair evidence">` : "",
         ].join("");
-        const timeline = buildTimeline(hist.history);
+        const timeline = window.hostedApp ? statusBadge(report.status) : buildTimeline(hist.history);
         $("detailBody").innerHTML = `
             <h3>Report ${escapeHtml(report.id.slice(0, 10))}</h3>
             <div class="detail-badges">${statusBadge(report.status)} ${priorityBadge(report.priority)}</div>
@@ -537,7 +538,7 @@ async function openDetail(id) {
             <p><strong>Description:</strong> ${escapeHtml(report.description || "—")}</p>
             ${report.assigned_team_name ? `<p><strong>Assigned team:</strong> ${escapeHtml(report.assigned_team_name)}</p>` : ""}
             <div class="media-row">${media || `<p class="muted">No media stored for this report.</p>`}</div>
-            <h4>Status timeline</h4>
+            <h4>${window.hostedApp ? "Current status" : "Status timeline"}</h4>
             <div class="timeline">${timeline}</div>`;
         $("detailModal").style.display = "flex";
     } catch (e) { alert("Could not load report: " + e.message); }
@@ -606,6 +607,12 @@ function loadProfile() {
 
 // ---------- Bootstrap ----------
 (async function () {
+    if (window.hostedApp?.guest) {
+        document.body.classList.remove("checking-account");
+        initDetection();
+        switchView("detect");
+        return;
+    }
     currentUser = await requireAuth("user");
     if (!currentUser) return;
     $("userName").textContent = currentUser.display_name || (currentUser.email || "there").split("@")[0];

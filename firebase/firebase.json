@@ -1,4 +1,12 @@
 {
+  "hosting": {
+    "public": "dist",
+    "headers": [
+      { "source": "/runtime/**", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] },
+      { "source": "**/*.mjs", "headers": [{ "key": "Content-Type", "value": "text/javascript" }] },
+      { "source": "**/*.wasm", "headers": [{ "key": "Content-Type", "value": "application/wasm" }] }
+    ]
+  },
   "firestore": {
     "rules": "firestore.rules"
   },
